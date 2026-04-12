@@ -1,0 +1,14 @@
+# Haven PPE Detection — Dataset Configuration
+# Download training data: python scripts/download_datasets.py
+path: data
+train: train/images
+val: val/images
+test: test/images
+
+nc: 5
+names:
+  - Hardhat
+  - Safety Vest
+  - Gloves
+  - Goggles
+  - Boots

@@ -1,0 +1,33 @@
+# Credentials & secrets
+.env
+.claude/
+
+# Original training run directories (published artifacts are in training/ and weights/)
+Haven/
+Haven_v2/
+Haven_v3/
+
+# Training data (17GB+ — download via scripts/download_datasets.py)
+Haven_trainingdata/
+data/
+
+# Base pretrained model (users download from Ultralytics)
+yolo26n.pt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# OS files
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Misc
+Screenshots/
+runs/
+*.torchscript

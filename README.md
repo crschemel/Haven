@@ -119,13 +119,7 @@ Project_Haven/
     └── best.pt                # Trained model checkpoint (5.2 MB)
 ```
 
-## Roadmap
 
-- [ ] Resume training for more epochs — losses are still decreasing
-- [ ] Improve precision (currently 0.49) with better data curation
-- [ ] Build violation detection pipeline (person detection + PPE detection)
-- [ ] Deploy to Raspberry Pi with camera module
-- [ ] Add real-time alerting system for site managers
 
 ## License
 

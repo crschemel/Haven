@@ -76,11 +76,6 @@ yolo predict model=weights/best.pt source=0
 yolo val model=weights/best.pt data=data.yaml
 ```
 
-### 4. Resume training
-
-```bash
-yolo train model=weights/best.pt data=data.yaml epochs=100 imgsz=640 batch=16 device=0 patience=25
-```
 
 ## Dataset
 

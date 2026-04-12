@@ -2,9 +2,6 @@
 
 A real-time PPE (Personal Protective Equipment) detection system built to keep construction workers safe. Haven uses computer vision to spot missing safety gear on job sites and is designed to run on edge devices like a Raspberry Pi with a camera module.
 
-<p align="center">
-  <img src="training/visualizations/val_batch0_pred.jpg" alt="Haven model predictions on validation images" width="720">
-</p>
 
 ---
 

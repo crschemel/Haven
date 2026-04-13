@@ -1,7 +1,7 @@
 import { useApp } from '../context/AppContext'
 
 export default function DevPanel() {
-  const { piList, violations, onlineCount, todayViolations, devMode, setDevMode } = useApp()
+  const { sites, cameraList, violations, onlineCount, todayViolations, devMode, setDevMode } = useApp()
 
   if (!devMode) return null
 
@@ -21,25 +21,26 @@ export default function DevPanel() {
       {/* State Summary */}
       <section className="px-3 py-2.5 border-b border-haven-surface-raised">
         <div className="text-haven-accent text-[10px] font-bold tracking-wide mb-1.5">State Summary</div>
-        <Row label="Total Cameras" value={piList.length} />
+        <Row label="Sites" value={sites.length} />
+        <Row label="Total Cameras" value={cameraList.length} />
         <Row label="Online" value={onlineCount} />
         <Row label="Violations (buffer)" value={violations.length} />
         <Row label="Today's Violations" value={todayViolations.length} />
       </section>
 
-      {/* Pi List */}
+      {/* Camera List */}
       <section className="px-3 py-2.5 border-b border-haven-surface-raised">
-        <div className="text-haven-accent text-[10px] font-bold tracking-wide mb-1.5">Pi List</div>
-        {piList.map(pi => (
-          <div key={pi.id} className="flex gap-2 items-center py-0.5">
-            <span className="text-haven-text text-xs flex-1">{pi.name}</span>
-            <span className={`text-[11px] ${pi.status === 'online' ? 'text-haven-success' : 'text-haven-text-muted'}`}>
-              {pi.status}
+        <div className="text-haven-accent text-[10px] font-bold tracking-wide mb-1.5">Cameras</div>
+        {cameraList.map(cam => (
+          <div key={cam.id} className="flex gap-2 items-center py-0.5">
+            <span className="text-haven-text text-xs flex-1">{cam.name}</span>
+            <span className={`text-[11px] ${cam.status === 'online' ? 'text-haven-success' : 'text-haven-text-muted'}`}>
+              {cam.status}
             </span>
-            <span className="text-haven-text-muted text-[11px]">{pi.ip}:{pi.port}</span>
+            <span className="text-haven-text-muted text-[11px]">{cam.ip}:{cam.port}</span>
           </div>
         ))}
-        {piList.length === 0 && <span className="text-gray-600 text-[11px]">No cameras added.</span>}
+        {cameraList.length === 0 && <span className="text-gray-600 text-[11px]">No cameras added.</span>}
       </section>
 
       {/* Last 5 Violations */}

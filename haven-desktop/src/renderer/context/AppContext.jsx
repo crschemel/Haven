@@ -7,73 +7,107 @@ const MAX_VIOLATIONS = 1000
 
 const PPE_LABELS = ['Hardhat', 'Safety Vest', 'Gloves', 'Goggles', 'Boots']
 
-function piReducer(state, action) {
+function appReducer(state, action) {
   switch (action.type) {
-    case 'SET_ALL':
-      return action.pis.reduce((acc, pi) => ({ ...acc, [pi.id]: pi }), {})
-    case 'ADD':
-      return { ...state, [action.pi.id]: action.pi }
-    case 'REMOVE': {
-      const next = { ...state }
-      delete next[action.id]
-      return next
+    case 'SET_SITES':
+      return { ...state, sites: action.sites }
+    case 'SET_CAMERAS': {
+      const cameras = {}
+      const camerasBySite = {}
+      action.cameras.forEach(cam => {
+        cameras[cam.id] = cam
+        if (!camerasBySite[cam.site_id]) camerasBySite[cam.site_id] = []
+        camerasBySite[cam.site_id].push(cam.id)
+      })
+      return { ...state, cameras, camerasBySite }
     }
-    case 'STATUS': {
-      const pi = state[action.id]
-      if (!pi) return state
-      return { ...state, [action.id]: { ...pi, status: action.status } }
+    case 'ADD_VIOLATION': {
+      const combined = [...state.violations, action.violation]
+      return { ...state, violations: combined.slice(-MAX_VIOLATIONS) }
     }
-    case 'STATS': {
-      const pi = state[action.id]
-      if (!pi) return state
-      return { ...state, [action.id]: { ...pi, stats: action.stats } }
+    case 'UPDATE_STATS': {
+      return {
+        ...state,
+        stats: { ...state.stats, [action.cameraId]: action.stats },
+      }
+    }
+    case 'UPDATE_CAMERA_STATUS': {
+      const cam = state.cameras[action.cameraId]
+      if (!cam) return state
+      return {
+        ...state,
+        cameras: {
+          ...state.cameras,
+          [action.cameraId]: { ...cam, status: action.status },
+        },
+      }
     }
     default:
       return state
   }
 }
 
+const initialState = {
+  sites: [],
+  cameras: {},
+  camerasBySite: {},
+  violations: [],
+  stats: {},
+}
+
 export function AppProvider({ children }) {
-  const [pis, dispatch] = useReducer(piReducer, {})
-  const [violations, setViolations] = useState([])
+  const [state, dispatch] = useReducer(appReducer, initialState)
   const [devMode, setDevMode] = useState(false)
-  const [selectedPiId, setSelectedPiId] = useState(null)
   const { addToast } = useToast()
 
-  // Load initial Pi list and violations from main process
-  useEffect(() => {
-    window.haven.getPis().then(list => {
-      dispatch({ type: 'SET_ALL', pis: list })
-    })
-    window.haven.getViolations({ limit: 200 }).then(v => {
-      setViolations(v)
-    })
+  const refreshSites = useCallback(async () => {
+    try {
+      const sites = await window.haven.sites.list()
+      dispatch({ type: 'SET_SITES', sites })
+    } catch (err) {
+      console.error('Failed to fetch sites:', err)
+    }
   }, [])
+
+  const refreshCameras = useCallback(async () => {
+    try {
+      const cameras = await window.haven.cameras.list()
+      dispatch({ type: 'SET_CAMERAS', cameras })
+    } catch (err) {
+      console.error('Failed to fetch cameras:', err)
+    }
+  }, [])
+
+  // Load initial data
+  useEffect(() => {
+    refreshSites()
+    refreshCameras()
+    window.haven.violations.list({ limit: 200 }).then(v => {
+      v.forEach(violation => dispatch({ type: 'ADD_VIOLATION', violation }))
+    }).catch(err => console.error('Failed to fetch violations:', err))
+  }, [refreshSites, refreshCameras])
 
   // Subscribe to push events
   useEffect(() => {
-    const unsubViolations = window.haven.onViolationsNew(({ violations: newV }) => {
-      setViolations(prev => {
-        const combined = [...prev, ...newV]
-        return combined.slice(-MAX_VIOLATIONS)
-      })
+    const unsubViolations = window.haven.on.violationsNew(({ violation, cameraName }) => {
+      dispatch({ type: 'ADD_VIOLATION', violation })
 
-      // Fire toasts for new violations
-      newV.forEach(v => {
-        const piName = pis[v.pi_id]?.name || v.pi_id || 'Unknown'
-        const missingIds = v.missing_ppe || []
-        const missingNames = missingIds.map(id => PPE_LABELS[id] || `Class ${id}`).join(', ')
-        const msg = `Violation detected on ${piName}: Missing ${missingNames || 'PPE'}`
-        addToast(msg, 'danger')
-      })
+      const missingIds = violation.missing_ppe || []
+      const missingNames = missingIds.map(id => PPE_LABELS[id] || `Class ${id}`).join(', ')
+      const msg = `Violation on ${cameraName || 'Unknown'}: Missing ${missingNames || 'PPE'}`
+      addToast(msg, 'danger')
     })
 
-    const unsubStats = window.haven.onStatsUpdate(({ id, stats }) => {
-      dispatch({ type: 'STATS', id, stats })
+    const unsubStats = window.haven.on.statsUpdate(({ cameraId, stats }) => {
+      dispatch({ type: 'UPDATE_STATS', cameraId, stats })
     })
 
-    const unsubStatus = window.haven.onPiStatusChange(({ id, status }) => {
-      dispatch({ type: 'STATUS', id, status })
+    const unsubStatus = window.haven.on.cameraStatus(({ cameraId, status }) => {
+      dispatch({ type: 'UPDATE_CAMERA_STATUS', cameraId, status })
+    })
+
+    const unsubAlert = window.haven.on.alertFired(({ rule, camera, site }) => {
+      addToast(`Alert "${rule?.name}" fired for ${camera?.name || 'camera'} at ${site?.name || 'site'}`, 'danger')
     })
 
     // Dev panel keyboard shortcut: Ctrl+Shift+D
@@ -88,29 +122,14 @@ export function AppProvider({ children }) {
       unsubViolations?.()
       unsubStats?.()
       unsubStatus?.()
+      unsubAlert?.()
       window.removeEventListener('keydown', handleKey)
     }
-  }, [pis, addToast])
+  }, [addToast])
 
-  async function addPi(config) {
-    const pi = await window.haven.addPi(config)
-    dispatch({ type: 'ADD', pi })
-    return pi
-  }
-
-  async function removePi(id) {
-    await window.haven.removePi(id)
-    dispatch({ type: 'REMOVE', id })
-    if (selectedPiId === id) setSelectedPiId(null)
-  }
-
-  async function serviceAction(piId, action) {
-    return window.haven.serviceAction(piId, action)
-  }
-
-  const piList = Object.values(pis)
-  const onlineCount = piList.filter(p => p.status === 'online').length
-  const todayViolations = violations.filter(v => {
+  const cameraList = Object.values(state.cameras)
+  const onlineCount = cameraList.filter(c => c.status === 'online').length
+  const todayViolations = state.violations.filter(v => {
     const d = new Date(v.timestamp)
     const now = new Date()
     return d.toDateString() === now.toDateString()
@@ -118,11 +137,18 @@ export function AppProvider({ children }) {
 
   return (
     <AppContext.Provider value={{
-      pis, piList, onlineCount,
-      violations, todayViolations,
-      devMode, setDevMode,
-      selectedPiId, setSelectedPiId,
-      addPi, removePi, serviceAction
+      sites: state.sites,
+      cameras: state.cameras,
+      camerasBySite: state.camerasBySite,
+      cameraList,
+      onlineCount,
+      violations: state.violations,
+      todayViolations,
+      stats: state.stats,
+      devMode,
+      setDevMode,
+      refreshSites,
+      refreshCameras,
     }}>
       {children}
     </AppContext.Provider>

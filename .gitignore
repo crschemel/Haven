@@ -10,6 +10,7 @@ Haven_v3/
 # Training data (17GB+ — download via scripts/download_datasets.py)
 Haven_trainingdata/
 data/
+datasets/
 
 # Base pretrained model (users download from Ultralytics)
 yolo26n.pt

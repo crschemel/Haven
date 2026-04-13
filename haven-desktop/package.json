@@ -11,8 +11,12 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
     "electron-store": "^8.2.0",
-    "react-window": "^1.8.10"
+    "nodemailer": "^6.9.16",
+    "react-window": "^1.8.10",
+    "uuid": "^11.1.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

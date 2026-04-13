@@ -1,14 +1,19 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { getPis, getWindowBounds, saveWindowBounds } from './store.js'
-import { addPi, setWindow, startStreamProxy } from './pi-manager.js'
-import { registerHandlers } from './ipc-handlers.js'
+import { getWindowBounds, saveWindowBounds } from './store.js'
+import { initDatabase } from './database.js'
+import { createAuthProvider } from './auth/index.js'
+import { setWindow, setAlertDispatcher, startStreamProxy, loadCamerasFromDb } from './camera-manager.js'
+import { registerAllHandlers } from './ipc/index.js'
+import * as alertDispatcher from './alerts/alert-dispatcher.js'
+import { startApiServer } from './api-server.js'
 
 function createWindow() {
   const { width, height } = getWindowBounds()
 
   const win = new BrowserWindow({
+    title: 'Haven',
     width,
     height,
     minWidth: 900,
@@ -25,6 +30,7 @@ function createWindow() {
   })
 
   setWindow(win)
+  alertDispatcher.setWindow(win)
 
   // Save window size on close
   win.on('close', () => {
@@ -52,13 +58,29 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  registerHandlers()
+  // Initialize database before anything else
+  initDatabase()
+
+  // Create auth provider
+  const authProvider = createAuthProvider('local')
+
+  // Wire up alert dispatcher to camera manager
+  setAlertDispatcher(alertDispatcher)
+
+  // Register all IPC handlers
+  registerAllHandlers(authProvider)
+
+  // Start stream proxy
   startStreamProxy()
+
+  // Create window
   createWindow()
 
-  // Restore saved Pis from persistent store
-  const saved = getPis()
-  saved.forEach(pi => addPi(pi))
+  // Load cameras from SQLite and start polling
+  loadCamerasFromDb()
+
+  // Start external API server
+  startApiServer()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

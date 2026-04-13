@@ -1,0 +1,8 @@
+{
+  "model": "yolov8n-coco-person",
+  "architecture": "YOLOv8n",
+  "input_size": 640,
+  "num_classes": 80,
+  "person_class_id": 0,
+  "note": "Only class 0 (person) is used at inference time"
+}

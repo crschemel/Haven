@@ -1,0 +1,14 @@
+{
+  "model": "haven-ppe-v2",
+  "architecture": "YOLO26n",
+  "input_size": 640,
+  "num_classes": 5,
+  "class_names": [
+    "Hardhat",
+    "Safety Vest",
+    "Gloves",
+    "Goggles",
+    "Boots"
+  ],
+  "source": "/mnt/nvme/ml/Project_Haven/Haven/v2/ppe_v2/weights/best.pt"
+}

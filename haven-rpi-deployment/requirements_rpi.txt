@@ -1,0 +1,11 @@
+# Haven RPi dependencies — install inside venv created with --system-site-packages
+# DO NOT pip install picamera2 — use: sudo apt-get install python3-picamera2
+
+onnxruntime          # ONNX inference (no version pin — let pip resolve ARM64 wheel)
+opencv-python-headless  # OpenCV without GUI libs (headless RPi)
+pyyaml               # Config parsing
+requests             # Webhook HTTP calls
+fastapi              # Pi API server
+uvicorn[standard]    # ASGI server for FastAPI
+psutil               # CPU/RAM/temp stats for /stats endpoint
+python-dateutil      # Service uptime timestamp parsing

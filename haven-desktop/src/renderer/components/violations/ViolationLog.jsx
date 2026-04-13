@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react'
 import { FixedSizeList } from 'react-window'
-import { useApp } from '../context/AppContext'
+import { useViolations } from '../../hooks/useViolations'
+import { useApp } from '../../context/AppContext'
 
 const PPE_LABELS = ['Hardhat', 'Safety Vest', 'Gloves', 'Goggles', 'Boots']
 
@@ -29,9 +30,7 @@ function isWithinRange(timestamp, range) {
   if (range === 'all') return true
   const d = new Date(timestamp)
   const now = new Date()
-  if (range === 'today') {
-    return d.toDateString() === now.toDateString()
-  }
+  if (range === 'today') return d.toDateString() === now.toDateString()
   if (range === '7days') {
     const sevenDaysAgo = new Date(now)
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
@@ -40,17 +39,18 @@ function isWithinRange(timestamp, range) {
   return true
 }
 
-export default function ViolationLog({ piId = null, maxRows = 500 }) {
-  const { violations, piList } = useApp()
+export default function ViolationLog({ siteId = null, cameraId = null, maxRows = 500 }) {
+  const { violations, acknowledge } = useViolations({ siteId, cameraId })
+  const { cameras, cameraList } = useApp()
   const [cameraFilter, setCameraFilter] = useState('all')
   const [ppeFilters, setPpeFilters] = useState(new Set())
   const [timeRange, setTimeRange] = useState('today')
   const containerRef = useRef(null)
   const [listHeight, setListHeight] = useState(200)
 
-  const piMap = useMemo(() => {
-    return Object.fromEntries(piList.map(p => [p.id, p.name]))
-  }, [piList])
+  const cameraMap = useMemo(() => {
+    return Object.fromEntries(cameraList.map(c => [c.id, c.name]))
+  }, [cameraList])
 
   const togglePpe = useCallback((idx) => {
     setPpeFilters(prev => {
@@ -62,11 +62,11 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
   }, [])
 
   const filtered = useMemo(() => {
-    let src = piId ? violations.filter(v => v.pi_id === piId) : violations
+    let src = violations
 
-    // Camera filter
-    if (!piId && cameraFilter !== 'all') {
-      src = src.filter(v => v.pi_id === cameraFilter)
+    // Camera filter (only when showing all cameras)
+    if (!cameraId && cameraFilter !== 'all') {
+      src = src.filter(v => v.camera_id === cameraFilter)
     }
 
     // PPE class filter
@@ -81,7 +81,7 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
     src = src.filter(v => isWithinRange(v.timestamp, timeRange))
 
     return src.slice(-maxRows).reverse()
-  }, [violations, piId, maxRows, cameraFilter, ppeFilters, timeRange])
+  }, [violations, cameraId, maxRows, cameraFilter, ppeFilters, timeRange])
 
   // Measure container height
   useEffect(() => {
@@ -96,7 +96,8 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
     return () => observer.disconnect()
   }, [])
 
-  const showCamera = !piId
+  const showCamera = !cameraId
+  const showAck = true
   const ROW_HEIGHT = 36
 
   const Row = useCallback(({ index, style }) => {
@@ -115,7 +116,7 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
         </span>
         {showCamera && (
           <span className="flex-[1.4] text-[13px] text-haven-text overflow-hidden text-ellipsis whitespace-nowrap">
-            {piMap[v.pi_id] || v.pi_id || '\u2014'}
+            {cameraMap[v.camera_id] || v.camera_id || '\u2014'}
           </span>
         )}
         <span className="flex-[2] text-[13px] text-haven-danger font-medium overflow-hidden text-ellipsis whitespace-nowrap">
@@ -124,9 +125,29 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
         <span className="flex-[0.8] text-[13px] text-[#8b949e] overflow-hidden text-ellipsis whitespace-nowrap">
           {conf}
         </span>
+        {showAck && (
+          <span className="flex-[0.6] flex justify-end">
+            {!v.acknowledged && (
+              <button
+                onClick={() => acknowledge(v.id)}
+                className="text-[11px] px-2 py-0.5 rounded bg-haven-accent/15 text-haven-accent hover:bg-haven-accent/25 transition-colors border-none cursor-pointer"
+              >
+                Ack
+              </button>
+            )}
+          </span>
+        )}
       </div>
     )
-  }, [filtered, showCamera, piMap])
+  }, [filtered, showCamera, cameraMap, acknowledge, showAck])
+
+  // Get available cameras for the filter dropdown
+  const filterCameras = useMemo(() => {
+    if (siteId) {
+      return cameraList.filter(c => c.site_id === siteId)
+    }
+    return cameraList
+  }, [cameraList, siteId])
 
   return (
     <div className="bg-haven-surface border border-haven-border rounded-[10px] overflow-hidden flex flex-col min-h-0 flex-1">
@@ -140,8 +161,8 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
             className="bg-haven-bg border border-haven-border rounded-md text-haven-text text-xs px-2 py-1 outline-none"
           >
             <option value="all">All Cameras</option>
-            {piList.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
+            {filterCameras.map(c => (
+              <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
         )}
@@ -187,6 +208,7 @@ export default function ViolationLog({ piId = null, maxRows = 500 }) {
         {showCamera && <span className="flex-[1.4] text-haven-text-muted text-[11px] uppercase tracking-wide font-semibold">Camera</span>}
         <span className="flex-[2] text-haven-text-muted text-[11px] uppercase tracking-wide font-semibold">Missing PPE</span>
         <span className="flex-[0.8] text-haven-text-muted text-[11px] uppercase tracking-wide font-semibold">Confidence</span>
+        {showAck && <span className="flex-[0.6] text-haven-text-muted text-[11px] uppercase tracking-wide font-semibold text-right">Action</span>}
       </div>
 
       {/* Virtual scrolled rows */}

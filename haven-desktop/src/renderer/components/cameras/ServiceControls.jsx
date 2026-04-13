@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useApp } from '../context/AppContext'
+import Spinner from '../ui/Spinner'
 
 const actionConfig = {
   start: {
@@ -13,23 +13,13 @@ const actionConfig = {
   },
 }
 
-function Spinner() {
-  return (
-    <svg className="animate-spin w-3.5 h-3.5" viewBox="0 0 24 24" fill="none">
-      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-    </svg>
-  )
-}
-
-export default function ServiceControls({ piId }) {
-  const { serviceAction } = useApp()
+export default function ServiceControls({ cameraId }) {
   const [busy, setBusy] = useState(null)
 
   async function run(action) {
     setBusy(action)
     try {
-      await serviceAction(piId, action)
+      await window.haven.service.action(cameraId, action)
     } catch (e) {
       console.error('Service action failed:', e)
     } finally {
@@ -55,7 +45,7 @@ export default function ServiceControls({ piId }) {
             onClick={() => run(action)}
             title={`${action} haven-monitor`}
           >
-            {busy === action ? <Spinner /> : null}
+            {busy === action ? <Spinner size="sm" /> : null}
             {busy === action ? '' : action.charAt(0).toUpperCase() + action.slice(1)}
           </button>
         )

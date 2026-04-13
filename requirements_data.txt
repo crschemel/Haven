@@ -1,0 +1,30 @@
+# Haven Data Pipeline Dependencies
+# Install: pip install -r requirements_data.txt
+
+# Core ML / Training (also in requirements.txt)
+ultralytics>=8.3.0
+torch>=2.0.0
+torchvision>=0.15.0
+
+# Dataset sources
+roboflow
+kaggle
+datasets
+
+# Image processing
+Pillow>=10.0.0
+opencv-python>=4.8.0
+imagehash>=4.3.0
+
+# Video / YouTube
+yt-dlp>=2024.0.0
+
+# Claude auto-labeling
+anthropic>=0.40.0
+
+# Utilities
+tqdm>=4.66.0
+requests>=2.31.0
+python-dotenv>=1.0.0
+numpy>=1.24.0
+matplotlib>=3.7.0

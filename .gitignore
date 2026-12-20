@@ -38,3 +38,6 @@ Thumbs.db
 Screenshots/
 runs/
 *.torchscript
+
+# Raspberry Pi deployment (kept locally, not published yet)
+haven-rpi-deployment/

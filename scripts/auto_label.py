@@ -1,14 +1,33 @@
 """
-Claude-Powered Auto-Labeling for Haven PPE Detection
-======================================================
-Uses Claude's vision API to detect and label PPE items in unlabeled images.
-Outputs YOLO-format .txt annotation files.
+Vision-LLM Auto-Labeling for Haven PPE Detection
+=================================================
+Sends unlabeled images to a vision-capable AI model, asks it to find PPE
+items, and writes YOLO-format .txt annotation files.
+
+Works with several providers:
+
+    --provider    Needs                 Notes
+    anthropic     ANTHROPIC_API_KEY     Claude (default). Default model: claude-sonnet-5-5
+    openai        OPENAI_API_KEY        OpenAI's API. Pass --model
+    gemini        GEMINI_API_KEY        Google Gemini through its OpenAI-compatible endpoint. Pass --model
+    openrouter    OPENROUTER_API_KEY    Any vision model on OpenRouter. Pass --model
+    ollama        (nothing)             Local models, e.g. --model qwen2.5vl or llava. Free
+    custom        --base-url            Any other OpenAI-compatible server (LM Studio, vLLM, ...)
+
+Every provider gets the same prompt and the same output checks, so labels
+from different models are comparable.
 
 Haven classes:  0=Hardhat, 1=Safety Vest, 2=Gloves, 3=Goggles, 4=Boots
 
 Usage:
-    # Label all images in a directory
+    # Label all images in a directory with Claude
     python scripts/auto_label.py --input datasets/frames/
+
+    # Use a different provider
+    python scripts/auto_label.py --input datasets/frames/ --provider openai --model <model-id>
+    python scripts/auto_label.py --input datasets/frames/ --provider ollama --model qwen2.5vl
+    python scripts/auto_label.py --input datasets/frames/ --provider custom \\
+        --base-url http://localhost:1234/v1 --model <model-id>
 
     # With verification visualization
     python scripts/auto_label.py --input datasets/frames/ --verify
@@ -16,12 +35,12 @@ Usage:
     # Dry run with cost estimate only
     python scripts/auto_label.py --input datasets/frames/ --dry-run
 
-    # Custom batch size and rate limiting
-    python scripts/auto_label.py --input datasets/frames/ --batch-size 10 --delay 1.0
+    # Set prices for a model the script doesn't know (USD per million tokens)
+    python scripts/auto_label.py --input datasets/frames/ --provider openai --model <id> \\
+        --price-in 2.50 --price-out 10.00
 
 Install:
-    pip install -r requirements_data.txt
-    export ANTHROPIC_API_KEY=your_key_here
+    pip install -r requirements_data.txt   # includes anthropic and openai
 """
 
 import argparse
@@ -197,71 +216,187 @@ def encode_image_base64(image_path: Path, max_size: int = 1568) -> tuple:
 
 
 # ---------------------------------------------------------------------------
-# Claude API interaction
+# Providers
 # ---------------------------------------------------------------------------
+# Each provider turns (system prompt, user prompt, image) into
+# (response text, input tokens, output tokens). Everything else (prompt,
+# JSON parsing, validation, YOLO output) is shared.
 
-def label_image_with_claude(
-    client,
-    image_path: Path,
-    model: str = "claude-sonnet-4-20250514",
-) -> dict:
-    """Send an image to Claude for PPE detection. Returns parsed annotations."""
-    b64, media_type = encode_image_base64(image_path)
+# base_url None means the SDK's own default. price is USD per million tokens
+# (input, output); None means unknown, so only token counts are reported.
+PROVIDERS = {
+    "anthropic": {
+        "sdk": "anthropic",
+        "key_env": "ANTHROPIC_API_KEY",
+        "base_url": None,
+        "default_model": "claude-sonnet-5-5",
+        "prices": {"claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)},
+    },
+    "openai": {
+        "sdk": "openai",
+        "key_env": "OPENAI_API_KEY",
+        "base_url": None,
+        "default_model": None,
+        "prices": {},
+    },
+    "gemini": {
+        "sdk": "openai",
+        "key_env": "GEMINI_API_KEY",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "default_model": None,
+        "prices": {},
+    },
+    "openrouter": {
+        "sdk": "openai",
+        "key_env": "OPENROUTER_API_KEY",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": None,
+        "prices": {},
+    },
+    "ollama": {
+        "sdk": "openai",
+        "key_env": None,  # local, no key
+        "base_url": "http://localhost:11434/v1",
+        "default_model": None,
+        "free": True,
+    },
+    "custom": {
+        "sdk": "openai",
+        "key_env": None,  # set with --api-key-env if the server needs one
+        "base_url": None,  # required: --base-url
+        "default_model": None,
+        "prices": {},
+    },
+}
 
-    prompt = build_prompt()
 
-    message = client.messages.create(
-        model=model,
-        max_tokens=1024,
-        system=SYSTEM_PROMPT,
-        messages=[
-            {
+class VisionLabeler:
+    """Base class: one vision-model call per image."""
+
+    def __init__(self, model: str):
+        self.model = model
+
+    def complete(self, system: str, prompt: str, b64: str, media_type: str) -> tuple:
+        """Return (response_text, input_tokens, output_tokens)."""
+        raise NotImplementedError
+
+
+class AnthropicLabeler(VisionLabeler):
+    def __init__(self, model: str, api_key: str, base_url: str = None):
+        super().__init__(model)
+        import anthropic
+        kwargs = {"api_key": api_key}
+        if base_url:
+            kwargs["base_url"] = base_url
+        self.client = anthropic.Anthropic(**kwargs)
+
+    def complete(self, system, prompt, b64, media_type):
+        message = self.client.messages.create(
+            model=self.model,
+            max_tokens=2048,
+            system=system,
+            messages=[{
                 "role": "user",
                 "content": [
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": media_type,
-                            "data": b64,
-                        },
-                    },
-                    {
-                        "type": "text",
-                        "text": prompt,
-                    },
+                    {"type": "image",
+                     "source": {"type": "base64", "media_type": media_type, "data": b64}},
+                    {"type": "text", "text": prompt},
                 ],
-            }
-        ],
-    )
+            }],
+        )
+        # Newer Claude models can return thinking blocks before the answer,
+        # so join the text blocks instead of assuming content[0] is text.
+        text = "".join(b.text for b in message.content if getattr(b, "type", "") == "text")
+        return text, message.usage.input_tokens, message.usage.output_tokens
 
-    # Extract text response
-    response_text = message.content[0].text
 
-    # Parse JSON from response
-    # Claude might wrap it in ```json ... ``` or just return raw JSON
-    json_match = re.search(r"```(?:json)?\s*(.*?)```", response_text, re.DOTALL)
-    if json_match:
-        json_str = json_match.group(1)
+class OpenAICompatibleLabeler(VisionLabeler):
+    """OpenAI's Chat Completions format, which OpenAI, Gemini, OpenRouter,
+    Ollama, LM Studio, vLLM and most other servers accept."""
+
+    def __init__(self, model: str, api_key: str, base_url: str = None):
+        super().__init__(model)
+        import openai
+        kwargs = {"api_key": api_key}
+        if base_url:
+            kwargs["base_url"] = base_url
+        self.client = openai.OpenAI(**kwargs)
+
+    def complete(self, system, prompt, b64, media_type):
+        response = self.client.chat.completions.create(
+            model=self.model,
+            max_tokens=2048,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": [
+                    {"type": "image_url",
+                     "image_url": {"url": f"data:{media_type};base64,{b64}"}},
+                    {"type": "text", "text": prompt},
+                ]},
+            ],
+        )
+        text = response.choices[0].message.content or ""
+        usage = getattr(response, "usage", None)
+        in_tok = getattr(usage, "prompt_tokens", 0) or 0
+        out_tok = getattr(usage, "completion_tokens", 0) or 0
+        return text, in_tok, out_tok
+
+
+def make_labeler(provider: str, model: str = None, base_url: str = None,
+                 api_key_env: str = None) -> VisionLabeler:
+    """Build the labeler for a provider, checking keys and required options."""
+    if provider not in PROVIDERS:
+        raise SystemExit(f"[ERROR] Unknown provider '{provider}'. Choose from: {', '.join(PROVIDERS)}")
+    cfg = PROVIDERS[provider]
+
+    model = model or cfg["default_model"]
+    if not model:
+        raise SystemExit(f"[ERROR] --model is required for --provider {provider}")
+
+    base_url = base_url or cfg["base_url"]
+    if provider == "custom" and not base_url:
+        raise SystemExit("[ERROR] --base-url is required for --provider custom")
+
+    key_env = api_key_env or cfg["key_env"]
+    if key_env:
+        api_key = os.environ.get(key_env, "")
+        if not api_key:
+            raise SystemExit(f"[ERROR] {key_env} is not set (needed for --provider {provider})")
     else:
-        json_str = response_text.strip()
+        # Local servers ignore the key, but the SDK insists on having one.
+        api_key = "not-needed"
 
-    try:
-        result = json.loads(json_str)
-    except json.JSONDecodeError:
-        # Try to find JSON object in the response
-        json_match = re.search(r"\{.*\}", response_text, re.DOTALL)
-        if json_match:
-            result = json.loads(json_match.group(0))
-        else:
-            result = {"annotations": [], "error": "Failed to parse response"}
+    cls = AnthropicLabeler if cfg["sdk"] == "anthropic" else OpenAICompatibleLabeler
+    return cls(model, api_key, base_url)
 
-    # Token usage for cost estimation
-    result["_usage"] = {
-        "input_tokens": message.usage.input_tokens,
-        "output_tokens": message.usage.output_tokens,
-    }
 
+def parse_model_json(response_text: str) -> dict:
+    """Pull the JSON object out of a model reply. Models may wrap it in
+    ```json fences, add a sentence before it, or return it bare."""
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", response_text, re.DOTALL)
+    candidates = [fenced.group(1)] if fenced else []
+    candidates.append(response_text.strip())
+    braces = re.search(r"\{.*\}", response_text, re.DOTALL)
+    if braces:
+        candidates.append(braces.group(0))
+
+    for c in candidates:
+        try:
+            result = json.loads(c)
+            if isinstance(result, dict):
+                return result
+        except json.JSONDecodeError:
+            continue
+    return {"annotations": [], "error": "Failed to parse response"}
+
+
+def label_image(labeler: VisionLabeler, image_path: Path) -> dict:
+    """Send one image to the model for PPE detection. Returns parsed annotations."""
+    b64, media_type = encode_image_base64(image_path)
+    text, in_tok, out_tok = labeler.complete(SYSTEM_PROMPT, build_prompt(), b64, media_type)
+
+    result = parse_model_json(text)
+    result["_usage"] = {"input_tokens": in_tok, "output_tokens": out_tok}
     return result
 
 
@@ -269,10 +404,15 @@ def annotations_to_yolo(annotations: list) -> str:
     """Convert parsed annotations to YOLO format label text."""
     lines = []
     for ann in annotations:
-        cls_id = ann.get("class_id")
-        bbox = ann.get("bbox", [])
+        # Different models return numbers as strings or floats ("0", 0.0),
+        # so coerce before validating.
+        try:
+            cls_id = int(ann.get("class_id"))
+            bbox = [float(v) for v in ann.get("bbox", [])]
+        except (TypeError, ValueError):
+            continue
 
-        if cls_id is None or len(bbox) != 4:
+        if len(bbox) != 4:
             continue
         if cls_id < 0 or cls_id > 4:
             continue
@@ -344,15 +484,27 @@ def draw_labels_on_image(image_path: Path, label_path: Path, output_path: Path):
 # Cost estimation
 # ---------------------------------------------------------------------------
 
-# Approximate pricing (as of 2026, claude-sonnet-4-20250514)
-SONNET_INPUT_PRICE_PER_M = 3.00   # $3 per million input tokens
-SONNET_OUTPUT_PRICE_PER_M = 15.00  # $15 per million output tokens
+def resolve_prices(provider: str, model: str, price_in: float = None,
+                   price_out: float = None):
+    """Return (input, output) USD per million tokens, or None if unknown.
+    --price-in/--price-out override the built-in table."""
+    if price_in is not None and price_out is not None:
+        return (price_in, price_out)
+    cfg = PROVIDERS.get(provider, {})
+    if cfg.get("free"):
+        return (0.0, 0.0)
+    return cfg.get("prices", {}).get(model)
 
 
-def estimate_cost(total_input_tokens: int, total_output_tokens: int) -> float:
-    cost = (total_input_tokens / 1_000_000) * SONNET_INPUT_PRICE_PER_M
-    cost += (total_output_tokens / 1_000_000) * SONNET_OUTPUT_PRICE_PER_M
-    return cost
+def estimate_cost(total_input_tokens: int, total_output_tokens: int, prices) -> float:
+    """Cost in USD, or None when prices are unknown."""
+    if prices is None:
+        return None
+    return (total_input_tokens / 1_000_000) * prices[0] + (total_output_tokens / 1_000_000) * prices[1]
+
+
+def format_cost(cost) -> str:
+    return f"${cost:.2f}" if cost is not None else "unknown (pass --price-in and --price-out)"
 
 
 # ---------------------------------------------------------------------------
@@ -362,15 +514,21 @@ def estimate_cost(total_input_tokens: int, total_output_tokens: int) -> float:
 def label_directory(
     input_dir: Path,
     output_dir: Path = None,
-    model: str = "claude-sonnet-4-20250514",
+    provider: str = "anthropic",
+    model: str = None,
+    base_url: str = None,
+    api_key_env: str = None,
+    price_in: float = None,
+    price_out: float = None,
     batch_size: int = 50,
     delay: float = 0.5,
     skip_existing: bool = True,
     verify: bool = False,
     dry_run: bool = False,
 ):
-    """Label all images in a directory using Claude."""
-    import anthropic
+    """Label all images in a directory using a vision model."""
+    model = model or PROVIDERS.get(provider, {}).get("default_model")
+    prices = resolve_prices(provider, model, price_in, price_out)
 
     # Find all images
     images = sorted([
@@ -416,24 +574,18 @@ def label_directory(
         # Estimate ~1500 input tokens per image (image + prompt), ~200 output tokens
         est_input = len(images) * 1600
         est_output = len(images) * 200
-        est_cost = estimate_cost(est_input, est_output)
-        print(f"\n  DRY RUN — Cost Estimate:")
+        est_cost = estimate_cost(est_input, est_output, prices)
+        print(f"\n  DRY RUN — Cost Estimate ({provider}, {model or 'no model set'}):")
         print(f"    Images to label: {len(images)}")
         print(f"    Est. input tokens:  {est_input:,}")
         print(f"    Est. output tokens: {est_output:,}")
-        print(f"    Est. total cost:    ${est_cost:.2f}")
+        print(f"    Est. total cost:    {format_cost(est_cost)}")
         print(f"\n  Note: Actual cost depends on image size and complexity.")
         print(f"  Vision images cost more tokens than text (~1000-2000 tokens per image).")
         return
 
-    # ── Initialize Claude client ──
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if not api_key:
-        print("[ERROR] ANTHROPIC_API_KEY not set")
-        print("  Set it via: export ANTHROPIC_API_KEY=your_key_here")
-        sys.exit(1)
-
-    client = anthropic.Anthropic(api_key=api_key)
+    # ── Initialize the model client ──
+    labeler = make_labeler(provider, model, base_url, api_key_env)
 
     # ── Label images ──
     total_input_tokens = 0
@@ -442,14 +594,14 @@ def label_directory(
     errors = 0
     results_log = []
 
-    print(f"\nLabeling {len(images)} images with {model}...")
+    print(f"\nLabeling {len(images)} images with {provider} / {model}...")
     print(f"  Delay between requests: {delay}s")
     print(f"  Verify mode: {'ON' if verify else 'OFF'}")
     print()
 
     for i, img_path in enumerate(tqdm(images, desc="Labeling")):
         try:
-            result = label_image_with_claude(client, img_path, model=model)
+            result = label_image(labeler, img_path)
 
             annotations = result.get("annotations", [])
             usage = result.get("_usage", {})
@@ -498,7 +650,7 @@ def label_directory(
             time.sleep(delay)
 
     # ── Summary ──
-    cost = estimate_cost(total_input_tokens, total_output_tokens)
+    cost = estimate_cost(total_input_tokens, total_output_tokens, prices)
 
     print("\n" + "=" * 60)
     print("AUTO-LABELING COMPLETE")
@@ -508,7 +660,7 @@ def label_directory(
     print(f"  Errors: {errors}")
     print(f"  Input tokens:  {total_input_tokens:,}")
     print(f"  Output tokens: {total_output_tokens:,}")
-    print(f"  Estimated cost: ${cost:.2f}")
+    print(f"  Estimated cost: {format_cost(cost)}")
 
     if verify and verify_dir:
         print(f"\n  Verification images saved to: {verify_dir}")
@@ -517,13 +669,14 @@ def label_directory(
     log_path = (output_dir or input_dir) / "_labeling_log.json"
     log_data = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "provider": provider,
         "model": model,
         "images_processed": len(images),
         "total_annotations": total_annotations,
         "errors": errors,
         "total_input_tokens": total_input_tokens,
         "total_output_tokens": total_output_tokens,
-        "estimated_cost_usd": round(cost, 4),
+        "estimated_cost_usd": round(cost, 4) if cost is not None else None,
         "results": results_log,
     }
     log_path.write_text(json.dumps(log_data, indent=2))
@@ -536,14 +689,26 @@ def label_directory(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Auto-label images for PPE detection using Claude vision"
+        description="Auto-label images for PPE detection with a vision AI model "
+                    "(Claude, OpenAI, Gemini, OpenRouter, Ollama or any OpenAI-compatible server)"
     )
     parser.add_argument("--input", type=str, required=True,
                         help="Directory of images to label")
     parser.add_argument("--output", type=str, default=None,
                         help="Output directory for labels (default: alongside images)")
-    parser.add_argument("--model", type=str, default="claude-sonnet-4-20250514",
-                        help="Claude model to use (default: claude-sonnet-4-20250514)")
+    parser.add_argument("--provider", type=str, default="anthropic", choices=list(PROVIDERS),
+                        help="Which AI provider to use (default: anthropic)")
+    parser.add_argument("--model", type=str, default=None,
+                        help="Model ID. Default for anthropic: claude-sonnet-5-5; required for the others")
+    parser.add_argument("--base-url", type=str, default=None,
+                        help="Override the API URL (required for --provider custom)")
+    parser.add_argument("--api-key-env", type=str, default=None,
+                        help="Name of the environment variable holding the API key, "
+                             "if not the provider's usual one")
+    parser.add_argument("--price-in", type=float, default=None,
+                        help="USD per million input tokens, for the cost estimate")
+    parser.add_argument("--price-out", type=float, default=None,
+                        help="USD per million output tokens, for the cost estimate")
     parser.add_argument("--batch-size", type=int, default=50,
                         help="(Reserved for future batch API support)")
     parser.add_argument("--delay", type=float, default=0.5,
@@ -570,7 +735,12 @@ def main():
     label_directory(
         input_dir=input_dir,
         output_dir=output_dir,
+        provider=args.provider,
         model=args.model,
+        base_url=args.base_url,
+        api_key_env=args.api_key_env,
+        price_in=args.price_in,
+        price_out=args.price_out,
         batch_size=args.batch_size,
         delay=args.delay,
         skip_existing=skip_existing,

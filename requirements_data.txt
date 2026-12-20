@@ -19,8 +19,9 @@ imagehash>=4.3.0
 # Video / YouTube
 yt-dlp>=2024.0.0
 
-# Claude auto-labeling
+# AI auto-labeling (scripts/auto_label.py)
 anthropic>=0.40.0
+openai>=1.0.0   # OpenAI, Gemini, OpenRouter, Ollama and other OpenAI-compatible providers
 
 # Utilities
 tqdm>=4.66.0

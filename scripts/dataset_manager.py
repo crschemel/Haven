@@ -96,9 +96,9 @@ def cmd_extract(args, project_root: Path):
 
 
 def cmd_label(args, project_root: Path):
-    """Auto-label images with Claude."""
+    """Auto-label images with a vision AI model."""
     print("=" * 60)
-    print("AUTO-LABELING WITH CLAUDE")
+    print("AUTO-LABELING")
     print("=" * 60)
 
     import subprocess
@@ -108,8 +108,12 @@ def cmd_label(args, project_root: Path):
 
     if args.output:
         cmd_args += ["--output", args.output]
+    if args.provider:
+        cmd_args += ["--provider", args.provider]
     if args.model:
         cmd_args += ["--model", args.model]
+    if args.base_url:
+        cmd_args += ["--base-url", args.base_url]
     if args.verify:
         cmd_args.append("--verify")
     if args.dry_run:
@@ -332,10 +336,13 @@ Commands:
     p_ex.add_argument("--max-frames", type=int, default=0)
 
     # ── label ──
-    p_lb = subparsers.add_parser("label", help="Auto-label with Claude")
+    p_lb = subparsers.add_parser("label", help="Auto-label with a vision AI model")
     p_lb.add_argument("--input", type=str, help="Directory of images")
     p_lb.add_argument("--output", type=str, help="Output directory for labels")
-    p_lb.add_argument("--model", type=str, default="claude-sonnet-4-20250514")
+    p_lb.add_argument("--provider", type=str, default=None,
+                      help="anthropic (default), openai, gemini, openrouter, ollama or custom")
+    p_lb.add_argument("--model", type=str, default=None)
+    p_lb.add_argument("--base-url", type=str, default=None)
     p_lb.add_argument("--verify", action="store_true")
     p_lb.add_argument("--dry-run", action="store_true")
     p_lb.add_argument("--delay", type=float, default=0.5)

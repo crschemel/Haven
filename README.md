@@ -68,7 +68,7 @@ The camera-node software (ONNX inference on a Raspberry Pi 5 with a person detec
 
 Images that appear in more than one source are dropped by MD5 hash, so no image leaks between the train and validation sets. The result is an 80/10/10 split: 41,989 train, 5,248 val and 5,250 test images.
 
-There's also `scripts/auto_label.py`, which uses Claude's vision API to pre-label new images for review (about $3 per 1,000 images).
+There's also `scripts/auto_label.py`, which pre-labels new images for review using a vision AI model. It works with Claude, OpenAI, Gemini, OpenRouter, local models through Ollama, or any OpenAI-compatible server (`--provider`). Every provider gets the same prompt and the same output checks.
 
 ### Training
 
@@ -136,7 +136,7 @@ Haven/
 │   ├── refine_v5.py         # phase 2 refinement
 │   ├── run_training_safe.sh # watchdog and auto-resume wrapper
 │   ├── gpu_watchdog.py
-│   ├── auto_label.py        # Claude Vision pre-labeling
+│   ├── auto_label.py        # AI pre-labeling (Claude, OpenAI, Gemini, local)
 │   ├── predict_image.py
 │   └── ...                  # analysis, calibration, cloud setup
 ├── haven-desktop/           # Electron + React management app

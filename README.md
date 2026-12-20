@@ -19,7 +19,7 @@ The current model is a YOLOv8n trained on 52,487 images. It runs fast enough for
 | Precision | 0.501 | **0.715** |
 | Training images | ~16k | **52k** |
 
-v1 to v3 kept training the same YOLO26n model longer, each run picking up from the last one's weights (up to 160 more epochs), and stalled around 0.55 mAP@50. The jump in v5 came from the data: a larger, deduplicated dataset with consistent labels, not more epochs.
+v1 to v3 kept training the same YOLOv8n model longer, each run picking up from the last one's weights (up to 160 more epochs), and stalled around 0.55 mAP@50. The jump in v5 came from the data: a larger, deduplicated dataset with consistent labels, not more epochs.
 
 ### Per class (v5, validation set of 5,245 images)
 

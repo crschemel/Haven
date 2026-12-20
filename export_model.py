@@ -1,7 +1,7 @@
 """
 Haven Model Export Script
 
-Exports the trained YOLO26n PPE model and YOLOv8n person detector to ONNX
+Exports the trained YOLOv8n PPE model and YOLOv8n person detector to ONNX
 format for deployment on Raspberry Pi.
 
 Features:
@@ -151,7 +151,7 @@ def quantize_onnx(input_path: Path, output_path: Path):
 
 def export_ppe_model(args) -> Path | None:
     print("=" * 60)
-    print("Exporting Haven PPE model (YOLO26n) to ONNX...")
+    print("Exporting Haven PPE model (YOLOv8n) to ONNX...")
     print("=" * 60)
 
     from ultralytics import YOLO
@@ -183,7 +183,7 @@ def export_ppe_model(args) -> Path | None:
     # Write metadata with versioning info
     metadata = {
         "model": "haven-ppe",
-        "architecture": "YOLO26n",
+        "architecture": "YOLOv8n",
         "input_size": args.imgsz,
         "num_classes": len(PPE_CLASS_NAMES),
         "class_names": PPE_CLASS_NAMES,

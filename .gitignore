@@ -1,6 +1,12 @@
 # Credentials & secrets
 .env
 .claude/
+sshkey/
+*.pem
+id_ed25519*
+
+# Node
+node_modules/
 
 # Original training run directories (published artifacts are in training/ and weights/)
 Haven/

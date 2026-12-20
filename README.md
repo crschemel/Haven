@@ -2,9 +2,6 @@
 
 A real-time PPE (Personal Protective Equipment) detection system built to keep construction workers safe. Haven uses computer vision to spot missing safety gear on job sites and is designed to run on edge devices like a Raspberry Pi with a camera module.
 
-<p align="center">
-  <img src="training/visualizations/val_batch0_pred.jpg" alt="Haven model predictions on validation images" width="720">
-</p>
 
 ---
 
@@ -79,11 +76,6 @@ yolo predict model=weights/best.pt source=0
 yolo val model=weights/best.pt data=data.yaml
 ```
 
-### 4. Resume training
-
-```bash
-yolo train model=weights/best.pt data=data.yaml epochs=100 imgsz=640 batch=16 device=0 patience=25
-```
 
 ## Dataset
 
@@ -127,13 +119,7 @@ Project_Haven/
     └── best.pt                # Trained model checkpoint (5.2 MB)
 ```
 
-## Roadmap
 
-- [ ] Resume training for more epochs — losses are still decreasing
-- [ ] Improve precision (currently 0.49) with better data curation
-- [ ] Build violation detection pipeline (person detection + PPE detection)
-- [ ] Deploy to Raspberry Pi with camera module
-- [ ] Add real-time alerting system for site managers
 
 ## License
 

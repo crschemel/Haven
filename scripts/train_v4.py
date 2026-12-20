@@ -45,7 +45,7 @@ Hyperparameter changes from v3 and rationale:
       (gloves, goggles) at a distance, at the cost of ~4x more VRAM.
 
 Usage:
-    # On schemhome (10.212.98.69), ROCm/PyTorch env at /mnt/nvme/ml/:
+    # On the home server, ROCm/PyTorch env at /mnt/nvme/ml/:
     #   source /opt/ml/venv/bin/activate
     #   cd /mnt/nvme/ml/Project_Haven
     #   python scripts/train_v4.py --device 0
@@ -61,6 +61,7 @@ from pathlib import Path
 def find_best_weights():
     """Locate the best weights from prior training runs."""
     candidates = [
+        Path("Haven_v3/weights/best.pt"),
         Path("training/weights/best.pt"),
         Path("Haven/weights/best.pt"),
         Path("weights/best.pt"),
@@ -127,6 +128,11 @@ def main():
         print("ERROR: ultralytics not installed. Run: pip install ultralytics")
         sys.exit(1)
 
+    # ROCm 6.2 workaround: box_iou in ultralytics/utils/metrics.py is patched
+    # directly on the homeserver to force CPU execution (avoids CUDA driver error 209).
+    # See the source patch at: /opt/ml/venv/lib/python3.12/site-packages/ultralytics/utils/metrics.py
+    print("Note: Relies on source-patched box_iou for ROCm stability")
+
     model = YOLO(str(weights))
 
     # Training v4 hyperparameters
@@ -158,7 +164,7 @@ def main():
         warmup_epochs=3.0,
         mosaic=1.0,
         close_mosaic=10,
-        amp=True,
+        amp=False,              # Disabled: AMP + ROCm 6.2 causes driver crashes
 
         # Output
         project="training",

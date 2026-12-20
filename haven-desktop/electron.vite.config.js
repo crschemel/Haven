@@ -5,7 +5,12 @@ import autoprefixer from 'autoprefixer'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        external: ['twilio']
+      }
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin()]

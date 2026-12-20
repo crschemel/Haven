@@ -24,7 +24,7 @@ function createWindow() {
       preload: join(__dirname, '../preload/preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
       webSecurity: true
     }
   })
@@ -46,12 +46,13 @@ function createWindow() {
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    win.webContents.openDevTools({ mode: 'bottom' })
   } else {
     win.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.haven.desktop')
 
   app.on('browser-window-created', (_, window) => {
@@ -59,7 +60,7 @@ app.whenReady().then(() => {
   })
 
   // Initialize database before anything else
-  initDatabase()
+  await initDatabase()
 
   // Create auth provider
   const authProvider = createAuthProvider('local')
